@@ -1,0 +1,72 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const { parseMarkdown, invalidateParserCache } = require('./markdown-parser');
+
+const DEFAULT_SETTINGS = {
+  compiler: 'markdown-it',
+  compilerOptions: {
+    attrs: true,
+    breaks: true,
+    cjk: true,
+    deflist: true,
+    footnote: true,
+    html: true,
+    ins: true,
+    linkify: true,
+    mark: true,
+    sub: true,
+    sup: true,
+    tasklists: true,
+    typographer: true,
+    xhtmlOut: true,
+  },
+  content: {
+    autoreload: true,
+    emoji: true,
+    mathjax: true,
+    mermaid: true,
+    syntax: true,
+    toc: true,
+  },
+};
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  parseMarkdown: (content, settings) => parseMarkdown(content, settings || DEFAULT_SETTINGS),
+  invalidateParserCache: () => invalidateParserCache(),
+  getDefaultSettings: () => JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+  openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
+  getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
+  openRecentFile: (filePath) => ipcRenderer.invoke('open-recent-file', filePath),
+  readFile: (filePath) => ipcRenderer.invoke('read-file', filePath),
+  watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
+  unwatchFile: () => ipcRenderer.invoke('unwatch-file'),
+  onFileOpened: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('file-opened', handler);
+    return () => ipcRenderer.removeListener('file-opened', handler);
+  },
+  onFileChanged: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('file-changed', handler);
+    return () => ipcRenderer.removeListener('file-changed', handler);
+  },
+  onRefreshPreview: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('refresh-preview', handler);
+    return () => ipcRenderer.removeListener('refresh-preview', handler);
+  },
+  onToggleEditor: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('toggle-editor', handler);
+    return () => ipcRenderer.removeListener('toggle-editor', handler);
+  },
+  onToggleSettings: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('toggle-settings', handler);
+    return () => ipcRenderer.removeListener('toggle-settings', handler);
+  },
+  onSetTheme: (callback) => {
+    const handler = (_event, theme) => callback(theme);
+    ipcRenderer.on('set-theme', handler);
+    return () => ipcRenderer.removeListener('set-theme', handler);
+  },
+});
