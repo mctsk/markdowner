@@ -5,17 +5,22 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win"
+    "icons:generate": "node scripts/generate-icons.js",
+    "build": "electron-packager . Markdowner --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --icon=src/assets/icon.ico",
+    "build:installer": "electron-builder --win",
+    "make": "node scripts/make.js"
   },
   "author": "",
   "license": "MIT",
   "devDependencies": {
+    "@electron/packager": "^18.4.4",
     "electron": "^35.0.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "sharp": "^0.35.2",
+    "to-ico": "^1.1.5"
   },
   "dependencies": {
     "highlight.js": "^11.11.1",
-    "marked": "^15.0.7",
     "markdown-it": "^14.1.0",
     "markdown-it-attrs": "^4.3.1",
     "markdown-it-cjk-breaks": "^2.0.0",
@@ -27,6 +32,7 @@
     "markdown-it-sub": "^2.0.0",
     "markdown-it-sup": "^2.0.0",
     "markdown-it-task-lists": "^2.1.1",
+    "marked": "^15.0.7",
     "mathjax": "^3.2.2",
     "mermaid": "^11.15.0",
     "remark": "^15.0.1",
@@ -44,18 +50,24 @@
       "package.json"
     ],
     "asar": true,
+    "npmRebuild": false,
+    "buildDependenciesFromSource": false,
     "win": {
+      "icon": "src/assets/icon.ico",
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "installerIcon": null,
+      "installerIcon": "src/assets/icon.ico",
+      "uninstallerIcon": "src/assets/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Markdowner"

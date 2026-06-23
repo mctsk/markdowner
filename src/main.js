@@ -47,12 +47,15 @@ function getRecentFiles() {
 }
 
 function createWindow() {
+  const iconPath = path.join(__dirname, 'assets', 'icon.ico');
+
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
     minHeight: 500,
     title: 'Markdowner',
+    icon: iconPath,
     backgroundColor: '#1e1e2e',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

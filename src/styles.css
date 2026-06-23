@@ -86,6 +86,12 @@ html, body {
   margin-right: 8px;
 }
 
+.app-logo-icon {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 4px;
+}
+
 .app-title {
   font-weight: 600;
   font-size: 14px;
