@@ -5,6 +5,7 @@ const fs = require('fs');
 app.setPath('userData', path.join(app.getPath('appData'), 'Markdowner'));
 
 const RECENT_FILES_PATH = path.join(app.getPath('userData'), 'recent-files.json');
+const BOOKMARKS_PATH = path.join(app.getPath('userData'), 'bookmarks.json');
 const MAX_RECENT_FILES = 10;
 
 let mainWindow = null;
@@ -44,6 +45,60 @@ function getRecentFiles() {
   return loadRecentFiles()
     .filter((item) => fs.existsSync(item.filePath))
     .slice(0, MAX_RECENT_FILES);
+}
+
+function removeRecentFile(filePath) {
+  if (!filePath) return getRecentFiles();
+
+  const files = loadRecentFiles().filter((item) => item.filePath !== filePath);
+  saveRecentFiles(files);
+  return getRecentFiles();
+}
+
+function loadAllBookmarks() {
+  try {
+    if (fs.existsSync(BOOKMARKS_PATH)) {
+      const data = JSON.parse(fs.readFileSync(BOOKMARKS_PATH, 'utf-8'));
+      return data && typeof data === 'object' ? data : {};
+    }
+  } catch {
+    // ignore corrupt file
+  }
+  return {};
+}
+
+function saveAllBookmarks(data) {
+  fs.mkdirSync(path.dirname(BOOKMARKS_PATH), { recursive: true });
+  fs.writeFileSync(BOOKMARKS_PATH, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+function getBookmarksForFile(filePath) {
+  if (!filePath) return [];
+  const all = loadAllBookmarks();
+  const bookmarks = all[filePath];
+  return Array.isArray(bookmarks) ? bookmarks : [];
+}
+
+function addBookmarkForFile(filePath, bookmark) {
+  if (!filePath || !bookmark) return [];
+
+  const all = loadAllBookmarks();
+  const bookmarks = getBookmarksForFile(filePath);
+  bookmarks.push(bookmark);
+  bookmarks.sort((a, b) => a.line - b.line);
+  all[filePath] = bookmarks;
+  saveAllBookmarks(all);
+  return bookmarks;
+}
+
+function removeBookmarkForFile(filePath, bookmarkId) {
+  if (!filePath || !bookmarkId) return getBookmarksForFile(filePath);
+
+  const all = loadAllBookmarks();
+  const bookmarks = getBookmarksForFile(filePath).filter((item) => item.id !== bookmarkId);
+  all[filePath] = bookmarks;
+  saveAllBookmarks(all);
+  return bookmarks;
 }
 
 function createWindow() {
@@ -91,6 +146,11 @@ function buildMenu() {
           label: 'Son Açılanlar',
           submenu: buildRecentMenuItems(),
         },
+        {
+          label: 'Kapat',
+          accelerator: 'CmdOrCtrl+W',
+          click: () => mainWindow?.webContents.send('close-file'),
+        },
         { type: 'separator' },
         {
           label: 'Çıkış',
@@ -112,6 +172,16 @@ function buildMenu() {
           accelerator: 'CmdOrCtrl+E',
           click: () => mainWindow?.webContents.send('toggle-editor'),
         },
+        {
+          label: 'Ayraç Ekle',
+          accelerator: 'CmdOrCtrl+B',
+          click: () => mainWindow?.webContents.send('add-bookmark'),
+        },
+        {
+          label: 'Ayraçları Göster/Gizle',
+          accelerator: 'CmdOrCtrl+Shift+B',
+          click: () => mainWindow?.webContents.send('toggle-bookmarks'),
+        },
         { type: 'separator' },
         {
           label: 'Koyu Tema',
@@ -130,9 +200,21 @@ function buildMenu() {
           click: () => mainWindow?.webContents.send('toggle-settings'),
         },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        {
+          label: 'Yakınlaştır',
+          accelerator: 'CmdOrCtrl+=',
+          click: () => mainWindow?.webContents.send('zoom-in'),
+        },
+        {
+          label: 'Uzaklaştır',
+          accelerator: 'CmdOrCtrl+-',
+          click: () => mainWindow?.webContents.send('zoom-out'),
+        },
+        {
+          label: 'Varsayılan Yakınlaştırma',
+          accelerator: 'CmdOrCtrl+0',
+          click: () => mainWindow?.webContents.send('zoom-reset'),
+        },
       ],
     },
     {
@@ -207,6 +289,12 @@ ipcMain.handle('open-recent-file', async (_event, filePath) => {
   return { success };
 });
 
+ipcMain.handle('remove-recent-file', async (_event, filePath) => {
+  const recentFiles = removeRecentFile(filePath);
+  buildMenu();
+  return { success: true, recentFiles };
+});
+
 ipcMain.handle('read-file', async (_event, filePath) => {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
@@ -256,6 +344,21 @@ ipcMain.handle('unwatch-file', async () => {
     fileWatcher = null;
   }
   return { success: true };
+});
+
+ipcMain.handle('get-bookmarks', async (_event, filePath) => getBookmarksForFile(filePath));
+
+ipcMain.handle('add-bookmark', async (_event, filePath, bookmark) => {
+  if (!filePath || !bookmark?.id) {
+    return { success: false, bookmarks: [] };
+  }
+  const bookmarks = addBookmarkForFile(filePath, bookmark);
+  return { success: true, bookmarks };
+});
+
+ipcMain.handle('remove-bookmark', async (_event, filePath, bookmarkId) => {
+  const bookmarks = removeBookmarkForFile(filePath, bookmarkId);
+  return { success: true, bookmarks };
 });
 
 app.whenReady().then(() => {

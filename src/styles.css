@@ -17,6 +17,7 @@
   --scrollbar: #45475a;
   --toolbar-height: 48px;
   --pane-header-height: 32px;
+  --content-zoom: 1;
 }
 
 [data-theme="light"] {
@@ -74,8 +75,26 @@ html, body {
 
 .toolbar-center {
   flex: 1;
-  text-align: center;
+  display: flex;
+  justify-content: center;
   overflow: hidden;
+}
+
+.file-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.btn-close-file {
+  flex-shrink: 0;
+  font-size: 18px;
+  color: var(--text-muted);
+}
+
+.btn-close-file:hover {
+  color: #f38ba8;
 }
 
 .app-logo {
@@ -124,6 +143,28 @@ html, body {
   background: var(--bg-hover);
 }
 
+.btn-icon {
+  padding: 6px 8px;
+}
+
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  margin: 0 4px;
+}
+
+.zoom-level {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--bg-tertiary);
@@ -136,6 +177,11 @@ html, body {
 
 .btn-ghost {
   padding: 6px 8px;
+}
+
+.btn-ghost.active {
+  background: var(--bg-active);
+  color: var(--accent);
 }
 
 .btn-lg {
@@ -212,6 +258,7 @@ html, body {
   background: var(--bg-primary);
   color: var(--text-primary);
   tab-size: 2;
+  zoom: var(--content-zoom);
 }
 
 .preview {
@@ -222,6 +269,7 @@ html, body {
   overflow-x: hidden;
   padding: 32px 48px;
   background: var(--preview-bg);
+  zoom: var(--content-zoom);
 }
 
 ::-webkit-scrollbar {
@@ -301,23 +349,54 @@ html, body {
   gap: 6px;
 }
 
+.recent-file-row {
+  display: flex;
+  align-items: stretch;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.recent-file-row:hover {
+  border-color: var(--accent);
+}
+
 .recent-file-item {
   display: flex;
   align-items: center;
   gap: 12px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-secondary);
+  border: none;
+  background: transparent;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s;
   text-align: left;
+  color: inherit;
+  font-family: inherit;
 }
 
 .recent-file-item:hover {
   background: var(--bg-hover);
-  border-color: var(--accent);
+}
+
+.recent-file-remove {
+  flex-shrink: 0;
+  width: 40px;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.recent-file-remove:hover {
+  background: var(--bg-hover);
+  color: #f38ba8;
 }
 
 .recent-file-icon {
@@ -400,6 +479,110 @@ html, body {
 .toc .toc-h4 { padding-left: 32px; font-size: 12px; }
 .toc .toc-h5 { padding-left: 44px; font-size: 11px; }
 .toc .toc-h6 { padding-left: 56px; font-size: 11px; }
+
+.bookmarks-panel {
+  width: 240px;
+  min-width: 200px;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bookmarks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.bookmarks-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+}
+
+.bookmarks-empty {
+  padding: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.bookmarks-list {
+  list-style: none;
+  padding: 8px;
+  margin: 0;
+}
+
+.bookmark-item {
+  display: flex;
+  align-items: stretch;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+}
+
+.bookmark-item:hover {
+  border-color: var(--accent);
+}
+
+.bookmark-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+}
+
+.bookmark-link:hover {
+  background: var(--bg-hover);
+}
+
+.bookmark-label {
+  font-size: 13px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bookmark-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bookmark-remove {
+  flex-shrink: 0;
+  width: 32px;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.bookmark-remove:hover {
+  background: var(--bg-hover);
+  color: #f38ba8;
+}
 
 .markdown-body {
   font-size: 16px;
@@ -582,20 +765,27 @@ html, body {
 
 .mermaid-container {
   width: 100%;
-  margin-bottom: 24px;
-  padding: 24px;
+  margin: 28px 0;
+  padding: 28px 32px;
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: visible;
+  border-radius: 10px;
+  overflow-x: auto;
+  overflow-y: visible;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+[data-theme="light"] .mermaid-container {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03);
 }
 
 .mermaid-container .mermaid,
 .mermaid-container [id^="dmermaid"],
 .mermaid-container [id^="mermaid"] {
   display: block;
-  width: 100%;
-  margin: 0;
+  width: auto;
+  margin: 0 auto;
   padding: 0;
   background: transparent;
   border: none;
@@ -603,10 +793,45 @@ html, body {
 
 .mermaid-container svg {
   display: block;
-  width: 100% !important;
-  max-width: 100% !important;
+  margin: 0 auto;
   height: auto !important;
-  min-width: 100%;
+}
+
+.mermaid-container svg text,
+.mermaid-container svg .nodeLabel,
+.mermaid-container svg .label,
+.mermaid-container svg .messageText,
+.mermaid-container svg .actor,
+.mermaid-container svg .loopText,
+.mermaid-container svg .noteText,
+.mermaid-container svg .edgeLabel,
+.mermaid-container svg tspan {
+  font-family: 'Segoe UI', system-ui, sans-serif !important;
+  font-size: 15px !important;
+}
+
+.mermaid-container svg .titleText {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+}
+
+.mermaid-container svg .edgeLabel .label {
+  font-size: 14px !important;
+}
+
+.mermaid-container svg .node rect,
+.mermaid-container svg .node polygon,
+.mermaid-container svg .node circle,
+.mermaid-container svg .node ellipse {
+  stroke-width: 2px;
+}
+
+.mermaid-container svg .edge-pattern-solid {
+  stroke-width: 2px;
+}
+
+.mermaid-container svg .actor-line {
+  stroke-width: 1.5px;
 }
 
 /* Settings panel */

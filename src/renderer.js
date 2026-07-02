@@ -13,13 +13,24 @@ const workspace = document.querySelector('.workspace');
 const settingsPanel = document.getElementById('settings-panel');
 const settingsOverlay = document.getElementById('settings-overlay');
 const settingCompiler = document.getElementById('setting-compiler');
+const bookmarksPanel = document.getElementById('bookmarks-panel');
+const bookmarksList = document.getElementById('bookmarks-list');
+const bookmarksEmpty = document.getElementById('bookmarks-empty');
 
 const SETTINGS_KEY = 'markdowner-settings';
+const ZOOM_KEY = 'markdowner-zoom';
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
+const ZOOM_STEP = 0.1;
+const DEFAULT_ZOOM = 1;
 
 let currentFilePath = null;
 let editorVisible = false;
 let renderTimeout = null;
 let settings = loadSettings();
+let contentZoom = loadZoom();
+let bookmarksVisible = false;
+let currentBookmarks = [];
 
 const WELCOME_HTML = preview.innerHTML;
 
@@ -44,6 +55,221 @@ function loadSettings() {
 
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+function clampZoom(value) {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 10) / 10));
+}
+
+function loadZoom() {
+  try {
+    const saved = parseFloat(localStorage.getItem(ZOOM_KEY));
+    if (Number.isFinite(saved)) {
+      return clampZoom(saved);
+    }
+  } catch {
+    // use default
+  }
+  return DEFAULT_ZOOM;
+}
+
+function applyZoom() {
+  contentZoom = clampZoom(contentZoom);
+  document.documentElement.style.setProperty('--content-zoom', String(contentZoom));
+  const zoomLevelEl = document.getElementById('zoom-level');
+  if (zoomLevelEl) {
+    zoomLevelEl.textContent = `${Math.round(contentZoom * 100)}%`;
+  }
+  localStorage.setItem(ZOOM_KEY, String(contentZoom));
+  fitMermaidDiagrams();
+}
+
+function zoomIn() {
+  contentZoom = clampZoom(contentZoom + ZOOM_STEP);
+  applyZoom();
+}
+
+function zoomOut() {
+  contentZoom = clampZoom(contentZoom - ZOOM_STEP);
+  applyZoom();
+}
+
+function zoomReset() {
+  contentZoom = DEFAULT_ZOOM;
+  applyZoom();
+}
+
+function handleZoomWheel(e) {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (e.deltaY < 0) {
+    zoomIn();
+  } else if (e.deltaY > 0) {
+    zoomOut();
+  }
+}
+
+function getBookmarkStorageKey() {
+  if (currentFilePath) return currentFilePath;
+  const fileName = fileNameEl.textContent;
+  if (!fileName || fileName === 'Dosya seçilmedi') return null;
+  return `__unsaved__:${fileName}`;
+}
+
+function getScrollRatio() {
+  const maxScroll = Math.max(1, preview.scrollHeight - preview.clientHeight);
+  return preview.scrollTop / maxScroll;
+}
+
+function estimateLineFromScrollRatio(scrollRatio) {
+  const lines = editor.value.split('\n');
+  if (lines.length <= 1) return 0;
+  return Math.min(lines.length - 1, Math.max(0, Math.floor(scrollRatio * lines.length)));
+}
+
+function getBookmarkLabel(lineIndex) {
+  const lines = editor.value.split('\n');
+  for (let i = lineIndex; i >= 0; i -= 1) {
+    const match = lines[i]?.match(/^#{1,6}\s+(.+)/);
+    if (match) return match[1].trim();
+  }
+  const line = lines[lineIndex]?.trim();
+  if (line) {
+    return line.length > 48 ? `${line.slice(0, 48)}…` : line;
+  }
+  return `Satır ${lineIndex + 1}`;
+}
+
+function createBookmarkId() {
+  return `bm-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function getCurrentBookmarkData() {
+  const scrollRatio = getScrollRatio();
+  const line = estimateLineFromScrollRatio(scrollRatio);
+  return {
+    id: createBookmarkId(),
+    line,
+    scrollRatio,
+    label: getBookmarkLabel(line),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function scrollEditorToLine(lineIndex) {
+  const lines = editor.value.split('\n');
+  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 22;
+  editor.scrollTop = Math.max(0, lineIndex * lineHeight - editor.clientHeight / 3);
+}
+
+function scrollToBookmark(bookmark) {
+  const maxScroll = Math.max(0, preview.scrollHeight - preview.clientHeight);
+  const targetTop = bookmark.scrollRatio * maxScroll;
+  preview.scrollTo({ top: targetTop, behavior: 'smooth' });
+  if (editorVisible) {
+    scrollEditorToLine(bookmark.line);
+  }
+}
+
+async function loadBookmarksForCurrentFile() {
+  const storageKey = getBookmarkStorageKey();
+  if (!storageKey) {
+    currentBookmarks = [];
+    renderBookmarksList();
+    return;
+  }
+  currentBookmarks = await window.electronAPI.getBookmarks(storageKey);
+  renderBookmarksList();
+}
+
+function renderBookmarksList() {
+  bookmarksList.innerHTML = '';
+  const hasFile = Boolean(getBookmarkStorageKey());
+  const hasBookmarks = currentBookmarks.length > 0;
+
+  bookmarksEmpty.classList.toggle('hidden', !hasFile || hasBookmarks);
+  bookmarksList.classList.toggle('hidden', !hasBookmarks);
+
+  if (!hasBookmarks) {
+    if (!hasFile) {
+      bookmarksEmpty.textContent = 'Ayraç eklemek için önce bir dosya açın.';
+    } else {
+      bookmarksEmpty.innerHTML = 'Henüz ayraç yok.<br>Okuduğunuz yere ayraç koymak için Ctrl+B kullanın.';
+    }
+    return;
+  }
+
+  currentBookmarks.forEach((bookmark) => {
+    const li = document.createElement('li');
+    li.className = 'bookmark-item';
+
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'bookmark-link';
+    link.innerHTML = `
+      <span class="bookmark-label"></span>
+      <span class="bookmark-meta"></span>
+    `;
+    link.querySelector('.bookmark-label').textContent = bookmark.label;
+    link.querySelector('.bookmark-meta').textContent = `Satır ${bookmark.line + 1}`;
+    link.title = bookmark.label;
+    link.addEventListener('click', () => scrollToBookmark(bookmark));
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'bookmark-remove';
+    removeBtn.textContent = '×';
+    removeBtn.title = 'Ayıracı sil';
+    removeBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await removeBookmark(bookmark.id);
+    });
+
+    li.appendChild(link);
+    li.appendChild(removeBtn);
+    bookmarksList.appendChild(li);
+  });
+}
+
+async function addBookmark() {
+  const storageKey = getBookmarkStorageKey();
+  if (!storageKey) return;
+
+  const bookmark = getCurrentBookmarkData();
+  const duplicate = currentBookmarks.some(
+    (item) => Math.abs(item.scrollRatio - bookmark.scrollRatio) < 0.01,
+  );
+  if (duplicate) return;
+
+  const result = await window.electronAPI.addBookmark(storageKey, bookmark);
+  if (result.success) {
+    currentBookmarks = result.bookmarks;
+    renderBookmarksList();
+    if (!bookmarksVisible) {
+      toggleBookmarks(true);
+    }
+  }
+}
+
+async function removeBookmark(bookmarkId) {
+  const storageKey = getBookmarkStorageKey();
+  if (!storageKey) return;
+
+  const result = await window.electronAPI.removeBookmark(storageKey, bookmarkId);
+  if (result.success) {
+    currentBookmarks = result.bookmarks;
+    renderBookmarksList();
+  }
+}
+
+function toggleBookmarks(forceState) {
+  if (!getBookmarkStorageKey() && forceState !== true) {
+    bookmarksVisible = false;
+  } else {
+    bookmarksVisible = typeof forceState === 'boolean' ? forceState : !bookmarksVisible;
+  }
+  bookmarksPanel.classList.toggle('hidden', !bookmarksVisible);
+  document.getElementById('btn-toggle-bookmarks')?.classList.toggle('active', bookmarksVisible);
 }
 
 function applySettingsToUI() {
@@ -98,23 +324,135 @@ function applyDefaultCompiler() {
   window.electronAPI.invalidateParserCache();
 }
 
-function getMermaidTheme() {
-  return document.body.getAttribute('data-theme') === 'dark' ? 'dark' : 'default';
+function getMermaidThemeConfig() {
+  const isDark = document.body.getAttribute('data-theme') === 'dark';
+
+  const shared = {
+    fontSize: '17px',
+    fontFamily: "'Segoe UI', system-ui, sans-serif",
+  };
+
+  if (isDark) {
+    return {
+      theme: 'base',
+      themeVariables: {
+        ...shared,
+        darkMode: true,
+        background: '#11111b',
+        mainBkg: '#313244',
+        secondBkg: '#45475a',
+        tertiaryBkg: '#585b70',
+        primaryColor: '#313244',
+        primaryTextColor: '#cdd6f4',
+        primaryBorderColor: '#89b4fa',
+        secondaryColor: '#45475a',
+        tertiaryColor: '#585b70',
+        textColor: '#cdd6f4',
+        lineColor: '#bac2de',
+        border1: '#585b70',
+        border2: '#6c7086',
+        nodeBorder: '#89b4fa',
+        clusterBkg: '#181825',
+        clusterBorder: '#6c7086',
+        titleColor: '#cdd6f4',
+        edgeLabelBackground: '#313244',
+        actorBorder: '#89b4fa',
+        actorBkg: '#313244',
+        actorTextColor: '#cdd6f4',
+        actorLineColor: '#6c7086',
+        signalColor: '#bac2de',
+        signalTextColor: '#cdd6f4',
+        labelBoxBkgColor: '#45475a',
+        labelBoxBorderColor: '#89b4fa',
+        labelTextColor: '#cdd6f4',
+        loopTextColor: '#cdd6f4',
+        noteBorderColor: '#f9e2af',
+        noteBkgColor: '#45475a',
+        noteTextColor: '#cdd6f4',
+        activationBorderColor: '#89b4fa',
+        activationBkgColor: '#45475a',
+        sequenceNumberColor: '#a6adc8',
+      },
+    };
+  }
+
+  return {
+    theme: 'base',
+    themeVariables: {
+      ...shared,
+      darkMode: false,
+      background: '#e6e9ef',
+      mainBkg: '#ffffff',
+      secondBkg: '#e6e9ef',
+      tertiaryBkg: '#dce0e8',
+      primaryColor: '#ffffff',
+      primaryTextColor: '#4c4f69',
+      primaryBorderColor: '#1e66f5',
+      secondaryColor: '#e6e9ef',
+      tertiaryColor: '#ccd0da',
+      textColor: '#4c4f69',
+      lineColor: '#5c5f77',
+      border1: '#acb0be',
+      border2: '#9ca0b0',
+      nodeBorder: '#1e66f5',
+      clusterBkg: '#eff1f5',
+      clusterBorder: '#9ca0b0',
+      titleColor: '#4c4f69',
+      edgeLabelBackground: '#ffffff',
+      actorBorder: '#1e66f5',
+      actorBkg: '#ffffff',
+      actorTextColor: '#4c4f69',
+      actorLineColor: '#9ca0b0',
+      signalColor: '#5c5f77',
+      signalTextColor: '#4c4f69',
+      labelBoxBkgColor: '#e6e9ef',
+      labelBoxBorderColor: '#1e66f5',
+      labelTextColor: '#4c4f69',
+      loopTextColor: '#4c4f69',
+      noteBorderColor: '#df8e1d',
+      noteBkgColor: '#fff4e0',
+      noteTextColor: '#4c4f69',
+      activationBorderColor: '#1e66f5',
+      activationBkgColor: '#dce0e8',
+      sequenceNumberColor: '#6c6f85',
+    },
+  };
 }
 
 function initMermaid() {
   if (!settings.content.mermaid) return;
+  const themeConfig = getMermaidThemeConfig();
   mermaid.initialize({
     startOnLoad: false,
-    theme: getMermaidTheme(),
     securityLevel: 'loose',
-    fontFamily: "'Segoe UI', system-ui, sans-serif",
-    flowchart: { useMaxWidth: true, htmlLabels: true },
-    sequence: { useMaxWidth: true },
-    er: { useMaxWidth: true },
-    gantt: { useMaxWidth: true },
-    journey: { useMaxWidth: true },
-    themeVariables: { fontSize: '18px' },
+    ...themeConfig,
+    flowchart: {
+      useMaxWidth: false,
+      htmlLabels: true,
+      curve: 'basis',
+      padding: 20,
+      nodeSpacing: 56,
+      rankSpacing: 64,
+      diagramPadding: 16,
+    },
+    sequence: {
+      useMaxWidth: false,
+      diagramMarginX: 28,
+      diagramMarginY: 20,
+      actorMargin: 90,
+      boxMargin: 14,
+      boxTextMargin: 10,
+      noteMargin: 14,
+      messageMargin: 52,
+      mirrorActors: false,
+      wrap: true,
+      width: 180,
+    },
+    er: { useMaxWidth: false, layoutDirection: 'TB' },
+    gantt: { useMaxWidth: false, fontSize: 15, barHeight: 24, barGap: 6 },
+    journey: { useMaxWidth: false },
+    pie: { useMaxWidth: false },
+    gitGraph: { useMaxWidth: false },
   });
 }
 
@@ -122,18 +460,37 @@ function fitMermaidDiagrams() {
   preview.querySelectorAll('.mermaid-container').forEach((container) => {
     const svg = container.querySelector('svg');
     if (!svg) return;
-    const availableWidth = container.clientWidth;
+
+    const availableWidth = container.clientWidth - 64;
     const viewBox = svg.viewBox?.baseVal;
     svg.removeAttribute('width');
     svg.removeAttribute('height');
     svg.style.display = 'block';
-    svg.style.width = '100%';
-    svg.style.maxWidth = '100%';
     svg.style.height = 'auto';
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    if (viewBox && viewBox.width > 0 && availableWidth > viewBox.width) {
-      const scale = availableWidth / viewBox.width;
-      svg.style.minHeight = `${viewBox.height * scale}px`;
+
+    if (viewBox && viewBox.width > 0) {
+      const naturalWidth = viewBox.width;
+      const targetWidth = Math.max(naturalWidth, Math.min(availableWidth, naturalWidth * 1.25));
+
+      if (naturalWidth > availableWidth) {
+        svg.style.width = `${naturalWidth}px`;
+        svg.style.maxWidth = 'none';
+        svg.style.minWidth = `${naturalWidth}px`;
+        container.style.overflowX = 'auto';
+      } else {
+        svg.style.width = `${targetWidth}px`;
+        svg.style.maxWidth = '100%';
+        svg.style.minWidth = '0';
+        container.style.overflowX = 'visible';
+      }
+
+      const scale = (parseFloat(svg.style.width) || targetWidth) / viewBox.width;
+      svg.style.minHeight = `${Math.ceil(viewBox.height * scale)}px`;
+    } else {
+      svg.style.width = '100%';
+      svg.style.maxWidth = '100%';
+      container.style.overflowX = 'visible';
     }
   });
 }
@@ -176,13 +533,38 @@ async function renderMarkdown(content) {
   }
 }
 
+function isFileOpen() {
+  return !preview.querySelector('.welcome');
+}
+
+function updateFileToolbarState() {
+  const closeBtn = document.getElementById('btn-close-file');
+  if (closeBtn) {
+    closeBtn.classList.toggle('hidden', !isFileOpen());
+  }
+}
+
+async function closeFile() {
+  if (!isFileOpen()) return;
+
+  await window.electronAPI.unwatchFile();
+  if (editorVisible) {
+    toggleEditor(false);
+  }
+  showWelcomeScreen();
+}
+
 function showWelcomeScreen() {
   currentFilePath = null;
   fileNameEl.textContent = 'Dosya seçilmedi';
   editor.value = '';
   preview.innerHTML = WELCOME_HTML;
   tocPanel.classList.add('hidden');
+  currentBookmarks = [];
+  toggleBookmarks(false);
+  renderBookmarksList();
   renderRecentFiles();
+  updateFileToolbarState();
   document.getElementById('btn-welcome-open')?.addEventListener('click', () => {
     window.electronAPI.openFileDialog();
   });
@@ -205,6 +587,8 @@ async function renderRecentFiles() {
 
   recentFiles.forEach((item) => {
     const li = document.createElement('li');
+    li.className = 'recent-file-row';
+
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'recent-file-item';
@@ -226,7 +610,20 @@ async function renderRecentFiles() {
     button.addEventListener('click', async () => {
       await window.electronAPI.openRecentFile(item.filePath);
     });
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'recent-file-remove';
+    removeBtn.textContent = '×';
+    removeBtn.title = 'Geçmişten kaldır';
+    removeBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await window.electronAPI.removeRecentFile(item.filePath);
+      await renderRecentFiles();
+    });
+
     li.appendChild(button);
+    li.appendChild(removeBtn);
     recentList.appendChild(li);
   });
 }
@@ -286,8 +683,13 @@ function loadFile(data, fromDisk = false) {
   currentFilePath = data.filePath;
   fileNameEl.textContent = data.fileName;
   editor.value = data.content;
-  void renderMarkdown(data.content);
-  void setupFileWatch();
+  void (async () => {
+    await renderMarkdown(data.content);
+    await setupFileWatch();
+    await loadBookmarksForCurrentFile();
+    toggleBookmarks(bookmarksVisible);
+    updateFileToolbarState();
+  })();
 }
 
 function toggleEditor(forceState) {
@@ -406,8 +808,16 @@ editor.addEventListener('input', scheduleRender);
 
 // Buttons
 document.getElementById('btn-open').addEventListener('click', () => window.electronAPI.openFileDialog());
+document.getElementById('btn-close-file').addEventListener('click', () => closeFile());
 document.getElementById('btn-toggle-editor').addEventListener('click', () => toggleEditor());
 document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+document.getElementById('btn-zoom-in').addEventListener('click', zoomIn);
+document.getElementById('btn-zoom-out').addEventListener('click', zoomOut);
+document.getElementById('zoom-level').addEventListener('dblclick', zoomReset);
+document.getElementById('btn-toggle-bookmarks').addEventListener('click', () => toggleBookmarks());
+document.getElementById('btn-add-bookmark').addEventListener('click', () => addBookmark());
+preview.addEventListener('wheel', handleZoomWheel, { passive: false });
+editor.addEventListener('wheel', handleZoomWheel, { passive: false });
 
 // IPC listeners
 window.electronAPI.onFileOpened((data) => loadFile(data));
@@ -420,12 +830,22 @@ window.electronAPI.onRefreshPreview(() => renderMarkdown(editor.value));
 window.electronAPI.onToggleEditor(() => toggleEditor());
 window.electronAPI.onToggleSettings(() => toggleSettings());
 window.electronAPI.onSetTheme(setTheme);
+window.electronAPI.onZoomIn(zoomIn);
+window.electronAPI.onZoomOut(zoomOut);
+window.electronAPI.onZoomReset(zoomReset);
+window.electronAPI.onAddBookmark(() => addBookmark());
+window.electronAPI.onToggleBookmarks(() => toggleBookmarks());
+window.electronAPI.onCloseFile(() => closeFile());
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key === 'o') {
     e.preventDefault();
     window.electronAPI.openFileDialog();
+  }
+  if (e.ctrlKey && (e.key === 'w' || e.key === 'W')) {
+    e.preventDefault();
+    closeFile();
   }
   if (e.ctrlKey && e.key === 'e') {
     e.preventDefault();
@@ -435,9 +855,30 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     toggleSettings();
   }
+  if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
+    e.preventDefault();
+    zoomIn();
+  }
+  if (e.ctrlKey && e.key === '-') {
+    e.preventDefault();
+    zoomOut();
+  }
+  if (e.ctrlKey && e.key === '0') {
+    e.preventDefault();
+    zoomReset();
+  }
+  if (e.ctrlKey && e.shiftKey && (e.key === 'B' || e.key === 'b')) {
+    e.preventDefault();
+    toggleBookmarks();
+  }
+  if (e.ctrlKey && !e.shiftKey && (e.key === 'B' || e.key === 'b')) {
+    e.preventDefault();
+    addBookmark();
+  }
   if (e.key === 'Escape' && !settingsPanel.classList.contains('hidden')) {
     toggleSettings(false);
   }
 });
 
 showWelcomeScreen();
+applyZoom();

@@ -36,9 +36,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
   getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
   openRecentFile: (filePath) => ipcRenderer.invoke('open-recent-file', filePath),
+  removeRecentFile: (filePath) => ipcRenderer.invoke('remove-recent-file', filePath),
   readFile: (filePath) => ipcRenderer.invoke('read-file', filePath),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: () => ipcRenderer.invoke('unwatch-file'),
+  getBookmarks: (filePath) => ipcRenderer.invoke('get-bookmarks', filePath),
+  addBookmark: (filePath, bookmark) => ipcRenderer.invoke('add-bookmark', filePath, bookmark),
+  removeBookmark: (filePath, bookmarkId) => ipcRenderer.invoke('remove-bookmark', filePath, bookmarkId),
   onFileOpened: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('file-opened', handler);
@@ -68,5 +72,35 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_event, theme) => callback(theme);
     ipcRenderer.on('set-theme', handler);
     return () => ipcRenderer.removeListener('set-theme', handler);
+  },
+  onZoomIn: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('zoom-in', handler);
+    return () => ipcRenderer.removeListener('zoom-in', handler);
+  },
+  onZoomOut: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('zoom-out', handler);
+    return () => ipcRenderer.removeListener('zoom-out', handler);
+  },
+  onZoomReset: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('zoom-reset', handler);
+    return () => ipcRenderer.removeListener('zoom-reset', handler);
+  },
+  onAddBookmark: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('add-bookmark', handler);
+    return () => ipcRenderer.removeListener('add-bookmark', handler);
+  },
+  onToggleBookmarks: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('toggle-bookmarks', handler);
+    return () => ipcRenderer.removeListener('toggle-bookmarks', handler);
+  },
+  onCloseFile: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('close-file', handler);
+    return () => ipcRenderer.removeListener('close-file', handler);
   },
 });
