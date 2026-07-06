@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: https: http: blob:;">
   <title>Markdowner</title>
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -62,6 +62,13 @@
         </svg>
         Ayraçlar
       </button>
+      <button id="btn-search" class="btn btn-ghost" title="Ara (Ctrl+F)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        Ara
+      </button>
       <button id="btn-theme" class="btn btn-ghost" title="Tema Değiştir">
         <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="5"/>
@@ -79,6 +86,26 @@
       </button>
     </div>
   </header>
+
+  <div id="search-bar" class="search-bar hidden">
+    <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/>
+      <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input id="search-input" class="search-input" type="text" placeholder="İçerikte ara..." autocomplete="off" spellcheck="false">
+    <span id="search-count" class="search-count">0 / 0</span>
+    <button id="btn-search-prev" class="btn btn-ghost btn-icon" title="Önceki (Shift+Enter)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="18 15 12 9 6 15"/>
+      </svg>
+    </button>
+    <button id="btn-search-next" class="btn btn-ghost btn-icon" title="Sonraki (Enter)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="6 9 12 15 18 9"/>
+      </svg>
+    </button>
+    <button id="btn-search-close" class="btn btn-ghost btn-icon" title="Kapat (Esc)">×</button>
+  </div>
 
   <main class="workspace">
     <aside id="toc-panel" class="toc-panel hidden">

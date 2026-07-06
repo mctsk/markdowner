@@ -16,6 +16,12 @@ const settingCompiler = document.getElementById('setting-compiler');
 const bookmarksPanel = document.getElementById('bookmarks-panel');
 const bookmarksList = document.getElementById('bookmarks-list');
 const bookmarksEmpty = document.getElementById('bookmarks-empty');
+const searchBar = document.getElementById('search-bar');
+const searchInput = document.getElementById('search-input');
+const searchCount = document.getElementById('search-count');
+
+const SEARCH_HIGHLIGHT_CLASS = 'search-highlight';
+const SEARCH_ACTIVE_CLASS = 'search-highlight-active';
 
 const SETTINGS_KEY = 'markdowner-settings';
 const ZOOM_KEY = 'markdowner-zoom';
@@ -31,6 +37,10 @@ let settings = loadSettings();
 let contentZoom = loadZoom();
 let bookmarksVisible = false;
 let currentBookmarks = [];
+let searchVisible = false;
+let searchQuery = '';
+let searchMatches = [];
+let searchIndex = -1;
 
 const WELCOME_HTML = preview.innerHTML;
 
@@ -272,6 +282,175 @@ function toggleBookmarks(forceState) {
   document.getElementById('btn-toggle-bookmarks')?.classList.toggle('active', bookmarksVisible);
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function clearSearchHighlights() {
+  preview.querySelectorAll(`mark.${SEARCH_HIGHLIGHT_CLASS}`).forEach((mark) => {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    parent.replaceChild(document.createTextNode(mark.textContent), mark);
+    parent.normalize();
+  });
+  searchMatches = [];
+  searchIndex = -1;
+}
+
+function updateSearchUI() {
+  if (!searchCount) return;
+  if (searchMatches.length === 0) {
+    searchCount.textContent = searchQuery.trim() ? '0 / 0' : '0 / 0';
+    return;
+  }
+  searchCount.textContent = `${searchIndex + 1} / ${searchMatches.length}`;
+}
+
+function goToSearchMatch(index) {
+  if (searchMatches.length === 0) return;
+
+  searchMatches.forEach((el) => el.classList.remove(SEARCH_ACTIVE_CLASS));
+
+  if (index < 0) {
+    searchIndex = searchMatches.length - 1;
+  } else if (index >= searchMatches.length) {
+    searchIndex = 0;
+  } else {
+    searchIndex = index;
+  }
+
+  const active = searchMatches[searchIndex];
+  active.classList.add(SEARCH_ACTIVE_CLASS);
+  active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  updateSearchUI();
+}
+
+function performSearch(query) {
+  searchQuery = query;
+  clearSearchHighlights();
+
+  const root = preview.querySelector('.markdown-body');
+  if (!query.trim() || !root || root.querySelector('.welcome')) {
+    updateSearchUI();
+    return;
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('script, style, svg, .search-highlight')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (!node.textContent) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const textNodes = [];
+  while (walker.nextNode()) {
+    textNodes.push(walker.currentNode);
+  }
+
+  const pattern = new RegExp(escapeRegExp(query), 'gi');
+
+  textNodes.forEach((node) => {
+    const text = node.textContent;
+    if (!pattern.test(text)) return;
+    pattern.lastIndex = 0;
+
+    const fragment = document.createDocumentFragment();
+    const localPattern = new RegExp(escapeRegExp(query), 'gi');
+    let lastIndex = 0;
+    let match = localPattern.exec(text);
+
+    while (match) {
+      if (match.index > lastIndex) {
+        fragment.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      const mark = document.createElement('mark');
+      mark.className = SEARCH_HIGHLIGHT_CLASS;
+      mark.textContent = match[0];
+      fragment.appendChild(mark);
+      searchMatches.push(mark);
+      lastIndex = match.index + match[0].length;
+      match = localPattern.exec(text);
+    }
+
+    if (lastIndex < text.length) {
+      fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+
+    node.parentNode.replaceChild(fragment, node);
+  });
+
+  if (searchMatches.length > 0) {
+    goToSearchMatch(0);
+  } else {
+    updateSearchUI();
+  }
+}
+
+function searchNext() {
+  if (searchMatches.length === 0 && searchQuery.trim()) {
+    performSearch(searchQuery);
+    return;
+  }
+  goToSearchMatch(searchIndex + 1);
+}
+
+function searchPrev() {
+  if (searchMatches.length === 0 && searchQuery.trim()) {
+    performSearch(searchQuery);
+    return;
+  }
+  goToSearchMatch(searchIndex - 1);
+}
+
+function openSearch() {
+  searchVisible = true;
+  searchBar.classList.remove('hidden');
+  document.body.classList.add('search-open');
+  document.getElementById('btn-search')?.classList.add('active');
+  if (searchInput) {
+    searchInput.value = searchQuery;
+    searchInput.focus();
+    searchInput.select();
+  }
+  if (searchQuery.trim() && isFileOpen()) {
+    performSearch(searchQuery);
+  } else {
+    updateSearchUI();
+  }
+}
+
+function closeSearch(clearQuery = true) {
+  searchVisible = false;
+  searchBar.classList.add('hidden');
+  document.body.classList.remove('search-open');
+  document.getElementById('btn-search')?.classList.remove('active');
+  clearSearchHighlights();
+  if (clearQuery) {
+    searchQuery = '';
+    if (searchInput) searchInput.value = '';
+  }
+  updateSearchUI();
+}
+
+function toggleSearch(forceOpen) {
+  if (typeof forceOpen === 'boolean') {
+    if (forceOpen) openSearch();
+    else closeSearch(false);
+    return;
+  }
+  if (searchVisible) {
+    closeSearch(false);
+  } else {
+    openSearch();
+  }
+}
+
 function applySettingsToUI() {
   settingCompiler.value = settings.compiler;
   document.querySelectorAll('#compiler-options input').forEach((input) => {
@@ -324,6 +503,39 @@ function applyDefaultCompiler() {
   window.electronAPI.invalidateParserCache();
 }
 
+function getErThemeCSS(isDark) {
+  const lineColor = isDark ? '#89b4fa' : '#1e66f5';
+  const markerColor = isDark ? '#bac2de' : '#6c6f85';
+
+  return `
+    .erDiagram .entityBox {
+      filter: drop-shadow(0 2px 8px rgba(0, 0, 0, ${isDark ? '0.28' : '0.1'}));
+    }
+    .erDiagram .relationshipLine {
+      stroke: ${lineColor} !important;
+      stroke-width: 2.5px !important;
+      opacity: 0.95;
+    }
+    .erDiagram .marker {
+      fill: none !important;
+      stroke: ${markerColor} !important;
+      stroke-width: 2px !important;
+    }
+    .erDiagram .edgeLabel,
+    .erDiagram .relationshipLabelBox {
+      font-size: 14px !important;
+    }
+    .erDiagram .edgeLabel .label rect,
+    .erDiagram .relationshipLabelBox rect {
+      rx: 4px;
+      ry: 4px;
+    }
+    .erDiagram .label {
+      font-weight: 500;
+    }
+  `;
+}
+
 function getMermaidThemeConfig() {
   const isDark = document.body.getAttribute('data-theme') === 'dark';
 
@@ -335,6 +547,7 @@ function getMermaidThemeConfig() {
   if (isDark) {
     return {
       theme: 'base',
+      themeCSS: getErThemeCSS(true),
       themeVariables: {
         ...shared,
         darkMode: true,
@@ -342,20 +555,24 @@ function getMermaidThemeConfig() {
         mainBkg: '#313244',
         secondBkg: '#45475a',
         tertiaryBkg: '#585b70',
-        primaryColor: '#313244',
-        primaryTextColor: '#cdd6f4',
+        primaryColor: '#f5a97f',
+        primaryTextColor: '#1e1e2e',
         primaryBorderColor: '#89b4fa',
         secondaryColor: '#45475a',
         tertiaryColor: '#585b70',
         textColor: '#cdd6f4',
-        lineColor: '#bac2de',
+        lineColor: '#a6adc8',
         border1: '#585b70',
         border2: '#6c7086',
         nodeBorder: '#89b4fa',
+        nodeTextColor: '#cdd6f4',
+        rowEven: '#313244',
+        rowOdd: '#3b3d52',
         clusterBkg: '#181825',
         clusterBorder: '#6c7086',
         titleColor: '#cdd6f4',
-        edgeLabelBackground: '#313244',
+        edgeLabelBackground: '#45475a',
+        erEdgeLabelBackground: '#45475a',
         actorBorder: '#89b4fa',
         actorBkg: '#313244',
         actorTextColor: '#cdd6f4',
@@ -378,6 +595,7 @@ function getMermaidThemeConfig() {
 
   return {
     theme: 'base',
+    themeCSS: getErThemeCSS(false),
     themeVariables: {
       ...shared,
       darkMode: false,
@@ -385,7 +603,7 @@ function getMermaidThemeConfig() {
       mainBkg: '#ffffff',
       secondBkg: '#e6e9ef',
       tertiaryBkg: '#dce0e8',
-      primaryColor: '#ffffff',
+      primaryColor: '#fab387',
       primaryTextColor: '#4c4f69',
       primaryBorderColor: '#1e66f5',
       secondaryColor: '#e6e9ef',
@@ -395,10 +613,14 @@ function getMermaidThemeConfig() {
       border1: '#acb0be',
       border2: '#9ca0b0',
       nodeBorder: '#1e66f5',
+      nodeTextColor: '#4c4f69',
+      rowEven: '#ffffff',
+      rowOdd: '#eceff4',
       clusterBkg: '#eff1f5',
       clusterBorder: '#9ca0b0',
       titleColor: '#4c4f69',
       edgeLabelBackground: '#ffffff',
+      erEdgeLabelBackground: '#e6e9ef',
       actorBorder: '#1e66f5',
       actorBkg: '#ffffff',
       actorTextColor: '#4c4f69',
@@ -425,6 +647,11 @@ function initMermaid() {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'loose',
+    layout: 'elk',
+    elk: {
+      mergeEdges: false,
+      nodePlacementStrategy: 'NETWORK_SIMPLEX',
+    },
     ...themeConfig,
     flowchart: {
       useMaxWidth: false,
@@ -448,11 +675,31 @@ function initMermaid() {
       wrap: true,
       width: 180,
     },
-    er: { useMaxWidth: false, layoutDirection: 'TB' },
+    er: {
+      useMaxWidth: false,
+      layoutDirection: 'TB',
+      diagramPadding: 36,
+      minEntityWidth: 160,
+      minEntityHeight: 64,
+      entityPadding: 18,
+      nodeSpacing: 200,
+      rankSpacing: 140,
+      fontSize: 15,
+      titleTopMargin: 24,
+    },
     gantt: { useMaxWidth: false, fontSize: 15, barHeight: 24, barGap: 6 },
     journey: { useMaxWidth: false },
     pie: { useMaxWidth: false },
     gitGraph: { useMaxWidth: false },
+  });
+}
+
+function tagErDiagramContainers() {
+  preview.querySelectorAll('.mermaid-container').forEach((container) => {
+    const isEr = Boolean(
+      container.querySelector('svg .entityBox, svg .relationshipLine, svg .erDiagram'),
+    );
+    container.classList.toggle('mermaid-er', isEr);
   });
 }
 
@@ -504,6 +751,7 @@ async function renderMermaidDiagrams() {
   if (nodes.length === 0) return;
   try {
     await mermaid.run({ nodes, suppressErrors: true });
+    tagErDiagramContainers();
     fitMermaidDiagrams();
   } catch (err) {
     console.error('Mermaid render error:', err);
@@ -521,12 +769,15 @@ async function renderMathJax() {
 
 async function renderMarkdown(content) {
   try {
-    const html = await window.electronAPI.parseMarkdown(content, settings);
+    const html = await window.electronAPI.parseMarkdown(content, settings, currentFilePath);
     preview.innerHTML = `<div class="markdown-body">${html}</div>`;
     initMermaid();
     await renderMermaidDiagrams();
     await renderMathJax();
     buildTableOfContents();
+    if (searchQuery.trim() && searchVisible) {
+      performSearch(searchQuery);
+    }
   } catch (err) {
     console.error('Preview render error:', err);
     preview.innerHTML = `<div class="markdown-body"><p style="color:#f38ba8">Önizleme oluşturulamadı: ${err.message}</p></div>`;
@@ -547,6 +798,7 @@ function updateFileToolbarState() {
 async function closeFile() {
   if (!isFileOpen()) return;
 
+  closeSearch();
   await window.electronAPI.unwatchFile();
   if (editorVisible) {
     toggleEditor(false);
@@ -816,6 +1068,22 @@ document.getElementById('btn-zoom-out').addEventListener('click', zoomOut);
 document.getElementById('zoom-level').addEventListener('dblclick', zoomReset);
 document.getElementById('btn-toggle-bookmarks').addEventListener('click', () => toggleBookmarks());
 document.getElementById('btn-add-bookmark').addEventListener('click', () => addBookmark());
+document.getElementById('btn-search').addEventListener('click', () => toggleSearch(true));
+document.getElementById('btn-search-prev').addEventListener('click', () => searchPrev());
+document.getElementById('btn-search-next').addEventListener('click', () => searchNext());
+document.getElementById('btn-search-close').addEventListener('click', () => closeSearch());
+searchInput?.addEventListener('input', () => performSearch(searchInput.value));
+searchInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (e.shiftKey) searchPrev();
+    else searchNext();
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeSearch();
+  }
+});
 preview.addEventListener('wheel', handleZoomWheel, { passive: false });
 editor.addEventListener('wheel', handleZoomWheel, { passive: false });
 
@@ -836,9 +1104,39 @@ window.electronAPI.onZoomReset(zoomReset);
 window.electronAPI.onAddBookmark(() => addBookmark());
 window.electronAPI.onToggleBookmarks(() => toggleBookmarks());
 window.electronAPI.onCloseFile(() => closeFile());
+window.electronAPI.onToggleSearch(() => toggleSearch(true));
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
+  const isSearchInput = document.activeElement === searchInput;
+
+  if (e.ctrlKey && (e.key === 'f' || e.key === 'F')) {
+    e.preventDefault();
+    toggleSearch(true);
+    return;
+  }
+
+  if (e.key === 'F3') {
+    e.preventDefault();
+    if (e.shiftKey) searchPrev();
+    else searchNext();
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    if (searchVisible) {
+      e.preventDefault();
+      closeSearch();
+      return;
+    }
+    if (!settingsPanel.classList.contains('hidden')) {
+      toggleSettings(false);
+      return;
+    }
+  }
+
+  if (isSearchInput) return;
+
   if (e.ctrlKey && e.key === 'o') {
     e.preventDefault();
     window.electronAPI.openFileDialog();
@@ -874,9 +1172,6 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.shiftKey && (e.key === 'B' || e.key === 'b')) {
     e.preventDefault();
     addBookmark();
-  }
-  if (e.key === 'Escape' && !settingsPanel.classList.contains('hidden')) {
-    toggleSettings(false);
   }
 });
 

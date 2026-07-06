@@ -9,7 +9,12 @@ const zipPath = path.join(root, 'dist', `Markdowner-${version}-win-x64.zip`);
 
 function run(command) {
   console.log(`\n> ${command}`);
-  execSync(command, { cwd: root, stdio: 'inherit', shell: true });
+  execSync(command, {
+    cwd: root,
+    stdio: 'inherit',
+    shell: true,
+    env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: '0' },
+  });
 }
 
 function zipDist() {

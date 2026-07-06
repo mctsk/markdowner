@@ -1,4 +1,7 @@
 const { marked } = require('marked');
+const path = require('path');
+const fs = require('fs');
+const { pathToFileURL, fileURLToPath } = require('url');
 const hljs = require('highlight.js/lib/common');
 
 function escapeHtml(text) {
@@ -21,6 +24,83 @@ function safeUse(md, modulePath, options) {
   } catch {
     return false;
   }
+}
+
+function resolveImageSrc(src, baseDir) {
+  if (!src || /^(https?:|data:|file:|blob:|\/\/)/i.test(src)) {
+    return src;
+  }
+
+  let decoded = src;
+  try {
+    decoded = decodeURIComponent(src);
+  } catch {
+    decoded = src;
+  }
+
+  if (/^[a-zA-Z]:[/\\]/.test(decoded)) {
+    return pathToFileURL(path.normalize(decoded)).href;
+  }
+
+  if (decoded.startsWith('/')) {
+    return pathToFileURL(path.normalize(decoded)).href;
+  }
+
+  if (!baseDir) {
+    return src;
+  }
+
+  return pathToFileURL(path.resolve(baseDir, decoded)).href;
+}
+
+const IMAGE_MIME_TYPES = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  avif: 'image/avif',
+};
+
+function toEmbeddedImageSrc(src) {
+  if (!src || !src.startsWith('file://')) {
+    return src;
+  }
+
+  try {
+    const filePath = fileURLToPath(src);
+    if (!fs.existsSync(filePath)) {
+      return src;
+    }
+
+    const ext = path.extname(filePath).slice(1).toLowerCase();
+    const mime = IMAGE_MIME_TYPES[ext] || 'application/octet-stream';
+    const data = fs.readFileSync(filePath);
+    return `data:${mime};base64,${data.toString('base64')}`;
+  } catch {
+    return src;
+  }
+}
+
+function resolveImagePaths(html, filePath) {
+  if (!html || !filePath) return html;
+
+  const baseDir = path.dirname(filePath);
+
+  return html.replace(/<img\b([^>]*?)>/gi, (match, attrs) => {
+    const srcMatch = attrs.match(/\ssrc=(["'])(.*?)\1/i);
+    if (!srcMatch) return match;
+
+    const quote = srcMatch[1];
+    const resolved = toEmbeddedImageSrc(resolveImageSrc(srcMatch[2], baseDir));
+    if (resolved === srcMatch[2]) return match;
+
+    const newAttrs = attrs.replace(srcMatch[0], ` src=${quote}${resolved}${quote}`);
+    return `<img${newAttrs}>`;
+  });
 }
 
 function renderCodeBlock(text, lang, syntaxEnabled) {
@@ -195,7 +275,7 @@ function invalidateParserCache() {
   cachedKey = '';
 }
 
-async function parseMarkdown(content, settings) {
+async function parseMarkdown(content, settings, filePath) {
   const { compiler, compilerOptions, content: contentOptions } = settings;
   let source = content;
 
@@ -213,13 +293,14 @@ async function parseMarkdown(content, settings) {
 
   try {
     const parser = await buildParser(compiler, compilerOptions, contentOptions);
-    return await parser(source);
+    const html = await parser(source);
+    return resolveImagePaths(html, filePath);
   } catch (err) {
     console.error('Markdown parse error, falling back to marked:', err);
     invalidateParserCache();
     const fallback = createMarkedParser(compilerOptions, contentOptions.syntax);
-    return fallback(source);
+    return resolveImagePaths(fallback(source), filePath);
   }
 }
 
-module.exports = { parseMarkdown, escapeHtml, invalidateParserCache };
+module.exports = { parseMarkdown, escapeHtml, invalidateParserCache, resolveImagePaths };

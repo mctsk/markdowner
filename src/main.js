@@ -182,6 +182,11 @@ function buildMenu() {
           accelerator: 'CmdOrCtrl+Shift+B',
           click: () => mainWindow?.webContents.send('toggle-bookmarks'),
         },
+        {
+          label: 'Ara',
+          accelerator: 'CmdOrCtrl+F',
+          click: () => mainWindow?.webContents.send('toggle-search'),
+        },
         { type: 'separator' },
         {
           label: 'Koyu Tema',

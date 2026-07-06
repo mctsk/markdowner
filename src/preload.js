@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS = {
 };
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  parseMarkdown: (content, settings) => parseMarkdown(content, settings || DEFAULT_SETTINGS),
+  parseMarkdown: (content, settings, filePath) => parseMarkdown(content, settings || DEFAULT_SETTINGS, filePath),
   invalidateParserCache: () => invalidateParserCache(),
   getDefaultSettings: () => JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
@@ -102,5 +102,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = () => callback();
     ipcRenderer.on('close-file', handler);
     return () => ipcRenderer.removeListener('close-file', handler);
+  },
+  onToggleSearch: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('toggle-search', handler);
+    return () => ipcRenderer.removeListener('toggle-search', handler);
   },
 });

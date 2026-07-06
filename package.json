@@ -6,8 +6,8 @@
   "scripts": {
     "start": "electron .",
     "icons:generate": "node scripts/generate-icons.js",
-    "build": "electron-packager . Markdowner --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --icon=src/assets/icon.ico",
-    "build:installer": "electron-builder --win",
+    "build": "node scripts/build.js",
+    "build:installer": "node scripts/build-installer.js",
     "make": "node scripts/make.js"
   },
   "author": "",
